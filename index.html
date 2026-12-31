@@ -245,18 +245,6 @@
       color: rgba(255, 255, 255, 0.65);
     }
 
-    #tiny-clock {
-      display: none;
-      font-size: 24px;
-      font-weight: 500;
-      color: rgba(255, 245, 232, 0.72);
-      margin-bottom: 6px;
-    }
-
-    body.show-tiny-clock #tiny-clock {
-      display: block;
-    }
-
     /* 남은 시간 프로그레스 바 */
     #timer-bar-wrap {
       position: fixed;
@@ -531,7 +519,7 @@
     <button id="btn-start-touch" class="btn-secondary">카메라 없이 터치 모드로 테스트</button>
     <div class="start-tip">
       💡 매번 허용 팝업이 뜬다면: 아이패드 <strong>설정 &gt; Safari &gt; 카메라 &gt; 허용</strong>으로 바꿔두면 다음부터 바로 켜집니다.<br>
-      <span style="opacity:0.75;">버전 v2.0 · 배포 2026-12-31 10:17</span>
+      <span style="opacity:0.75;">버전 v2.1 · 배포 2026-12-31 10:20</span>
     </div>
     <div id="start-warning" class="start-warning"></div>
   </div>
@@ -566,9 +554,8 @@
         </div>
       </div>
       <div class="weather-right">
-        <div id="tiny-clock">00:00</div>
         <div id="date-sub">오늘</div>
-        <div id="version-sub" style="font-size:12px;opacity:0.55;margin-top:4px;">v2.0 · 12/31 10:17</div>
+        <div id="version-sub" style="font-size:12px;opacity:0.5;margin-top:4px;">v2.1</div>
       </div>
     </div>
 
@@ -581,7 +568,7 @@
   <div id="settings-modal">
     <div class="settings-panel">
       <div class="settings-header">
-        <h2>무드등 설정 <span class="version-pill">v2.0 · 12/31 10:17</span></h2>
+        <h2>무드등 설정 <span class="version-pill">v2.1 · 12/31 10:20</span></h2>
         <button id="btn-close-settings" class="close-btn">닫기</button>
       </div>
 
@@ -634,16 +621,6 @@
           <option value="60">1분</option>
           <option value="120">2분</option>
           <option value="300">5분</option>
-        </select>
-      </div>
-
-      <div class="setting-row">
-        <div class="setting-label">
-          <span>작은 시계 표시</span>
-        </div>
-        <select id="select-clock">
-          <option value="off">끄기 (수면 방해 방지 · 추천)</option>
-          <option value="tiny">우측 하단에 작게 표시</option>
         </select>
       </div>
 
@@ -720,7 +697,6 @@
         bgMode: 'landscape',
         brightness: 55,
         sensitivity: 6,
-        clockMode: 'off',
         autoCamera: false
       };
 
@@ -750,7 +726,6 @@
       var weatherTemp = document.getElementById('weather-temp');
       var weatherDesc = document.getElementById('weather-desc');
       var weatherSub = document.getElementById('weather-sub');
-      var tinyClock = document.getElementById('tiny-clock');
       var dateSub = document.getElementById('date-sub');
       var timerBar = document.getElementById('timer-bar');
 
@@ -767,7 +742,6 @@
       var btnGps = document.getElementById('btn-gps');
       var selectDuration = document.getElementById('select-duration');
       var labelDuration = document.getElementById('label-duration');
-      var selectClock = document.getElementById('select-clock');
       var rangeSensitivity = document.getElementById('range-sensitivity');
       var labelSensitivity = document.getElementById('label-sensitivity');
       var motionMeter = document.getElementById('motion-meter');
@@ -823,12 +797,6 @@
           btnNextPhoto.style.display = 'none';
         }
 
-        if (settings.clockMode === 'tiny') {
-          document.body.classList.add('show-tiny-clock');
-        } else {
-          document.body.classList.remove('show-tiny-clock');
-        }
-
         selectBgMode.value = settings.bgMode;
         rangeBrightness.value = String(settings.brightness);
         labelBrightness.textContent = settings.brightness + '%';
@@ -837,7 +805,6 @@
         labelDuration.textContent = settings.duration >= 60
           ? (settings.duration / 60) + '분'
           : settings.duration + '초';
-        selectClock.value = settings.clockMode;
         rangeSensitivity.value = String(settings.sensitivity);
         labelSensitivity.textContent = getSensitivityText(settings.sensitivity);
       }
@@ -865,15 +832,10 @@
         img.src = url;
       }
 
-      function pad2(n) {
-        return n < 10 ? '0' + n : String(n);
-      }
-
-      function updateDateAndTinyClock() {
+      function updateDate() {
         var now = new Date();
         var days = ['일', '월', '화', '수', '목', '금', '토'];
         dateSub.textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + days[now.getDay()] + ')';
-        tinyClock.textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
       }
 
       function parseWeatherCode(code, isNight) {
@@ -908,7 +870,9 @@
         var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat +
           '&longitude=' + loc.lon +
           '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code' +
-          '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+          '&hourly=precipitation_probability' +
+          '&daily=temperature_2m_max,temperature_2m_min' +
+          '&forecast_days=1' +
           '&timezone=Asia%2FSeoul';
 
         var xhr = new XMLHttpRequest();
@@ -928,13 +892,35 @@
                 weatherDesc.textContent = info.desc;
 
                 var feel = Math.round(cur.apparent_temperature);
+                var hum = cur.relative_humidity_2m;
                 var maxT = data.daily && data.daily.temperature_2m_max ? Math.round(data.daily.temperature_2m_max[0]) : '--';
                 var minT = data.daily && data.daily.temperature_2m_min ? Math.round(data.daily.temperature_2m_min[0]) : '--';
-                var pop = data.daily && data.daily.precipitation_probability_max ? data.daily.precipitation_probability_max[0] : null;
+
+                // 하루 최대치가 아니라 '현재 시각'의 강수확률만 추출
+                var curPop = null;
+                if (data.hourly && data.hourly.time && data.hourly.precipitation_probability) {
+                  var curPrefix = cur.time ? cur.time.slice(0, 13) : '';
+                  var idx = -1;
+                  for (var t = 0; t < data.hourly.time.length; t++) {
+                    if (curPrefix && data.hourly.time[t].indexOf(curPrefix) === 0) {
+                      idx = t;
+                      break;
+                    }
+                  }
+                  if (idx === -1 && hour < data.hourly.precipitation_probability.length) {
+                    idx = hour;
+                  }
+                  if (idx >= 0) {
+                    curPop = data.hourly.precipitation_probability[idx];
+                  }
+                }
 
                 var subText = '체감 ' + feel + '° · 최고 ' + maxT + '° / 최저 ' + minT + '°';
-                if (pop !== null && pop !== undefined) {
-                  subText += ' · 강수 ' + pop + '%';
+                if (hum !== null && hum !== undefined) {
+                  subText += ' · 습도 ' + Math.round(hum) + '%';
+                }
+                if (curPop !== null && curPop !== undefined) {
+                  subText += ' · 현재 강수확률 ' + curPop + '%';
                 }
                 weatherSub.textContent = subText;
               } catch (err) {
@@ -1243,12 +1229,6 @@
         applyVisualSettings();
       });
 
-      selectClock.addEventListener('change', function () {
-        settings.clockMode = selectClock.value;
-        saveSettings();
-        applyVisualSettings();
-      });
-
       rangeSensitivity.addEventListener('input', function () {
         settings.sensitivity = Number(rangeSensitivity.value);
         saveSettings();
@@ -1279,11 +1259,11 @@
       // 초기화
       loadSettings();
       applyVisualSettings();
-      updateDateAndTinyClock();
+      updateDate();
       fetchWeather();
       loadRandomLandscape();
 
-      setInterval(updateDateAndTinyClock, 15000);
+      setInterval(updateDate, 60000);
       setInterval(tickTimer, 200);
       setInterval(fetchWeather, 30 * 60 * 1000);
 
