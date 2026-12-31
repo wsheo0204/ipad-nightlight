@@ -519,7 +519,7 @@
     <button id="btn-start-touch" class="btn-secondary">카메라 없이 터치 모드로 테스트</button>
     <div class="start-tip">
       💡 매번 허용 팝업이 뜬다면: 아이패드 <strong>설정 &gt; Safari &gt; 카메라 &gt; 허용</strong>으로 바꿔두면 다음부터 바로 켜집니다.<br>
-      <span style="opacity:0.75;">버전 v2.1 · 배포 2026-12-31 10:20</span>
+      <span style="opacity:0.75;">버전 v2.2 · 배포 2026-12-31 10:47</span>
     </div>
     <div id="start-warning" class="start-warning"></div>
   </div>
@@ -535,6 +535,7 @@
 
     <div id="status-badge">카메라 대기 중</div>
     <div id="top-controls">
+      <button id="btn-fullscreen" class="icon-btn">전체화면</button>
       <button id="btn-next-photo" class="icon-btn">다음 풍경</button>
       <button id="btn-sleep-now" class="icon-btn">지금 끄기</button>
       <button id="btn-open-settings" class="icon-btn">설정</button>
@@ -555,7 +556,7 @@
       </div>
       <div class="weather-right">
         <div id="date-sub">오늘</div>
-        <div id="version-sub" style="font-size:12px;opacity:0.5;margin-top:4px;">v2.1</div>
+        <div id="version-sub" style="font-size:12px;opacity:0.5;margin-top:4px;">v2.2</div>
       </div>
     </div>
 
@@ -568,7 +569,7 @@
   <div id="settings-modal">
     <div class="settings-panel">
       <div class="settings-header">
-        <h2>무드등 설정 <span class="version-pill">v2.1 · 12/31 10:20</span></h2>
+        <h2>무드등 설정 <span class="version-pill">v2.2 · 12/31 10:47</span></h2>
         <button id="btn-close-settings" class="close-btn">닫기</button>
       </div>
 
@@ -729,6 +730,7 @@
       var dateSub = document.getElementById('date-sub');
       var timerBar = document.getElementById('timer-bar');
 
+      var btnFullscreen = document.getElementById('btn-fullscreen');
       var btnNextPhoto = document.getElementById('btn-next-photo');
       var btnSleepNow = document.getElementById('btn-sleep-now');
       var btnOpenSettings = document.getElementById('btn-open-settings');
@@ -1144,13 +1146,50 @@
       });
 
       stage.addEventListener('click', function (e) {
-        if (e.target === btnSleepNow || e.target === btnOpenSettings || e.target === btnNextPhoto) return;
+        if (e.target === btnSleepNow || e.target === btnOpenSettings || e.target === btnNextPhoto || e.target === btnFullscreen) return;
         if (!isAwake) {
           wakeUp('터치로 켜짐');
         } else {
           awakeUntil = Date.now() + (settings.duration * 1000);
         }
       });
+
+      function isFullscreenNow() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+
+      function updateFullscreenBtn() {
+        btnFullscreen.textContent = isFullscreenNow() ? '전체화면 종료' : '전체화면';
+      }
+
+      btnFullscreen.addEventListener('click', function (e) {
+        e.stopPropagation();
+        awakeUntil = Date.now() + (settings.duration * 1000);
+        if (isFullscreenNow()) {
+          var exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen;
+          if (exitFn) exitFn.call(document);
+        } else {
+          var el = document.documentElement;
+          var reqFn = el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen;
+          if (reqFn) {
+            try {
+              var p = reqFn.call(el);
+              if (p && p.catch) {
+                p.catch(function () {
+                  statusBadge.textContent = '이 브라우저에서는 전체화면 API가 제한됩니다';
+                });
+              }
+            } catch (err) {
+              statusBadge.textContent = '이 브라우저에서는 전체화면 API가 제한됩니다';
+            }
+          } else {
+            statusBadge.textContent = '이 브라우저에서는 전체화면 API를 지원하지 않습니다';
+          }
+        }
+      });
+
+      document.addEventListener('fullscreenchange', updateFullscreenBtn);
+      document.addEventListener('webkitfullscreenchange', updateFullscreenBtn);
 
       btnNextPhoto.addEventListener('click', function (e) {
         e.stopPropagation();
