@@ -1,0 +1,9 @@
+{
+  "name": "야간 동작 감지 무드등",
+  "short_name": "야간 무드등",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "any"
+}

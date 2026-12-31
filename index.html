@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="야간 무드등">
+  <meta name="theme-color" content="#000000">
+  <link rel="manifest" href="manifest.json">
+  <title>야간 무드등 · 동작 감지 대시보드</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000000;
+      color: #fff3e0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    }
+
+    /* 시작 화면 (iOS 카메라 권한은 사용자 터치로 시작해야 함) */
+    #start-screen {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: radial-gradient(circle at 50% 35%, #241910 0%, #0a0807 70%, #000000 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 32px;
+      z-index: 50;
+    }
+
+    .start-icon {
+      font-size: 64px;
+      margin-bottom: 16px;
+    }
+
+    .start-title {
+      font-size: 32px;
+      font-weight: 700;
+      margin: 0 0 12px 0;
+      color: #ffe2b8;
+    }
+
+    .start-desc {
+      font-size: 16px;
+      line-height: 1.6;
+      color: #cbb89d;
+      max-width: 460px;
+      margin: 0 0 32px 0;
+    }
+
+    .btn-primary {
+      background: #ffaa4c;
+      color: #1c1208;
+      border: none;
+      border-radius: 16px;
+      padding: 18px 36px;
+      font-size: 20px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 28px rgba(255, 170, 76, 0.35);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: #d8c6ad;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 12px 22px;
+      font-size: 15px;
+      margin-top: 14px;
+      cursor: pointer;
+    }
+
+    .start-warning {
+      margin-top: 20px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: rgba(255, 107, 107, 0.15);
+      border: 1px solid rgba(255, 107, 107, 0.35);
+      color: #ffb4b4;
+      font-size: 14px;
+      line-height: 1.5;
+      max-width: 480px;
+      display: none;
+    }
+
+    /* 메인 화면 (평소 검은 대기 화면 + 점등 시 무드등) */
+    #stage {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #000000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 무드등 배경 레이어 */
+    #mood-bg {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      opacity: 0;
+      transition: opacity 0.9s ease-in-out;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* 대기 시 초미세 시계 (옵션) */
+    #standby-clock {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 72px;
+      font-weight: 200;
+      letter-spacing: 2px;
+      color: rgba(255, 190, 120, 0.10);
+      opacity: 0;
+      transition: opacity 0.8s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* 점등 콘텐츠 레이어 */
+    #dashboard {
+      position: relative;
+      z-index: 5;
+      width: 100%;
+      max-width: 780px;
+      padding: 40px 36px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.9s ease-in-out;
+      pointer-events: none;
+    }
+
+    body.awake #dashboard {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    body.awake #mood-bg {
+      opacity: 1;
+    }
+
+    body.standby-dim:not(.awake) #standby-clock {
+      opacity: 1;
+    }
+
+    .date-text {
+      font-size: 26px;
+      font-weight: 500;
+      letter-spacing: 1px;
+      opacity: 0.85;
+      margin-bottom: 10px;
+    }
+
+    .clock-wrap {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      margin-bottom: 28px;
+    }
+
+    .ampm-text {
+      font-size: 32px;
+      font-weight: 500;
+      margin-right: 14px;
+      opacity: 0.85;
+    }
+
+    .time-text {
+      font-size: 132px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .weather-card {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 34px;
+      border-radius: 24px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      margin-top: 8px;
+    }
+
+    .weather-icon {
+      font-size: 56px;
+      margin-right: 22px;
+      line-height: 1;
+    }
+
+    .weather-info {
+      text-align: left;
+    }
+
+    .weather-main {
+      display: flex;
+      align-items: baseline;
+    }
+
+    .weather-temp {
+      font-size: 46px;
+      font-weight: 700;
+      margin-right: 14px;
+    }
+
+    .weather-desc {
+      font-size: 24px;
+      font-weight: 500;
+      opacity: 0.92;
+    }
+
+    .weather-sub {
+      font-size: 17px;
+      opacity: 0.78;
+      margin-top: 6px;
+    }
+
+    /* 남은 시간 프로그레스 바 */
+    #timer-bar-wrap {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 5px;
+      background: rgba(255, 255, 255, 0.08);
+      z-index: 8;
+      opacity: 0;
+      transition: opacity 0.6s ease;
+    }
+
+    body.awake #timer-bar-wrap {
+      opacity: 1;
+    }
+
+    #timer-bar {
+      height: 100%;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.5);
+      transition: width 0.25s linear;
+    }
+
+    /* 상단 우측 설정 버튼 (점등 시에만 보임) */
+    #top-controls {
+      position: fixed;
+      top: 22px;
+      right: 22px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      pointer-events: none;
+    }
+
+    body.awake #top-controls {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .icon-btn {
+      background: rgba(0, 0, 0, 0.30);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 14px;
+      padding: 10px 16px;
+      font-size: 16px;
+      margin-left: 10px;
+      cursor: pointer;
+    }
+
+    /* 카메라 상태 배지 */
+    #status-badge {
+      position: fixed;
+      top: 24px;
+      left: 24px;
+      z-index: 15;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.85);
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      pointer-events: none;
+    }
+
+    body.awake #status-badge {
+      opacity: 1;
+    }
+
+    /* 설정 모달 */
+    #settings-modal {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.82);
+      z-index: 40;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    #settings-modal.open {
+      display: flex;
+    }
+
+    .settings-panel {
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: #1b1815;
+      border: 1px solid rgba(255, 210, 160, 0.2);
+      border-radius: 22px;
+      padding: 24px;
+      color: #f5eadb;
+    }
+
+    .settings-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+
+    .settings-header h2 {
+      margin: 0;
+      font-size: 22px;
+      color: #ffd59e;
+    }
+
+    .close-btn {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .setting-row {
+      margin-bottom: 18px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .setting-row:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .setting-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      color: #f0dfca;
+    }
+
+    .setting-sub {
+      font-size: 13px;
+      color: #a89885;
+      margin-top: 6px;
+      line-height: 1.45;
+    }
+
+    select, input[type="range"] {
+      width: 100%;
+    }
+
+    select {
+      background: #2b2621;
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 15px;
+    }
+
+    .color-chips {
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      border: 2px solid transparent;
+      border-radius: 12px;
+      padding: 8px 14px;
+      margin-right: 8px;
+      margin-bottom: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #1b1208;
+    }
+
+    .chip.selected {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+    }
+
+    /* 실시간 동작 감지 게이지 & 카메라 미리보기 */
+    .meter-wrap {
+      width: 100%;
+      height: 12px;
+      background: #2e2924;
+      border-radius: 6px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    #motion-meter {
+      height: 100%;
+      width: 0%;
+      background: #ffaa4c;
+      transition: width 0.15s linear;
+    }
+
+    #preview-box {
+      margin-top: 12px;
+      display: none;
+      text-align: center;
+    }
+
+    #preview-video {
+      width: 200px;
+      height: 150px;
+      border-radius: 12px;
+      background: #000;
+      object-fit: cover;
+      transform: scaleX(-1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    /* 숨겨진 카메라 분석용 엘리먼트 */
+    #hidden-video {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0.01;
+      pointer-events: none;
+      top: 0;
+      left: 0;
+    }
+
+    #motion-canvas {
+      display: none;
+    }
+
+    /* 가로/세로 및 작은 아이패드 대응 */
+    @media (max-width: 680px) {
+      .time-text { font-size: 86px; }
+      .ampm-text { font-size: 22px; }
+      .date-text { font-size: 20px; }
+      .weather-temp { font-size: 36px; }
+      .weather-desc { font-size: 19px; }
+      .weather-card { padding: 16px 22px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 시작 오버레이 -->
+  <div id="start-screen">
+    <div class="start-icon">🌙</div>
+    <h1 class="start-title">야간 동작 감지 무드등</h1>
+    <p class="start-desc">
+      평소에는 화면이 완전히 어둡게 대기하다가,<br>
+      전면 카메라로 움직임이 감지되면 은은한 야간 조명과<br>
+      현재 시각 · 우리 동네 날씨를 켜줍니다.
+    </p>
+    <button id="btn-start-camera" class="btn-primary">카메라 감지 시작하기</button>
+    <button id="btn-start-touch" class="btn-secondary">카메라 없이 터치 모드로 테스트</button>
+    <div id="start-warning" class="start-warning"></div>
+  </div>
+
+  <!-- 메인 스테이지 -->
+  <div id="stage">
+    <div id="mood-bg"></div>
+    <div id="standby-clock">00:00</div>
+
+    <div id="status-badge">카메라 대기 중</div>
+    <div id="top-controls">
+      <button id="btn-sleep-now" class="icon-btn">지금 끄기</button>
+      <button id="btn-open-settings" class="icon-btn">설정</button>
+    </div>
+
+    <div id="dashboard">
+      <div id="date-text" class="date-text">12월 31일 목요일</div>
+      <div class="clock-wrap">
+        <span id="ampm-text" class="ampm-text">오전</span>
+        <span id="time-text" class="time-text">00:00</span>
+      </div>
+      <div class="weather-card">
+        <div id="weather-icon" class="weather-icon">🌤️</div>
+        <div class="weather-info">
+          <div class="weather-main">
+            <span id="weather-temp" class="weather-temp">--°</span>
+            <span id="weather-desc" class="weather-desc">날씨 불러오는 중...</span>
+          </div>
+          <div id="weather-sub" class="weather-sub">서울 · 최고 --° / 최저 --°</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="timer-bar-wrap">
+      <div id="timer-bar"></div>
+    </div>
+  </div>
+
+  <!-- 설정 모달 -->
+  <div id="settings-modal">
+    <div class="settings-panel">
+      <div class="settings-header">
+        <h2>무드등 설정</h2>
+        <button id="btn-close-settings" class="close-btn">닫기</button>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>날씨 지역</span>
+          <button id="btn-gps" class="close-btn" style="padding:4px 10px;font-size:13px;">현재 위치 사용</button>
+        </div>
+        <select id="select-city">
+          <option value="seoul">서울</option>
+          <option value="incheon">인천</option>
+          <option value="suwon">수원</option>
+          <option value="busan">부산</option>
+          <option value="daegu">대구</option>
+          <option value="daejeon">대전</option>
+          <option value="gwangju">광주</option>
+          <option value="jeju">제주</option>
+          <option value="gps">현재 GPS 위치</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>점등 유지 시간</span>
+          <span id="label-duration">30초</span>
+        </div>
+        <select id="select-duration">
+          <option value="15">15초</option>
+          <option value="30">30초 (추천)</option>
+          <option value="60">1분</option>
+          <option value="120">2분</option>
+          <option value="300">5분</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>무드등 색상</span>
+        </div>
+        <div class="color-chips" id="color-chips">
+          <button class="chip" data-theme="amber" style="background:#ffb05c;">따뜻한 전구</button>
+          <button class="chip" data-theme="candle" style="background:#ff7d3b;">은은한 촛불</button>
+          <button class="chip" data-theme="peach" style="background:#ffbfa0;">살구 무드</button>
+          <button class="chip" data-theme="moon" style="background:#dce8ff;">밝은 달빛</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>무드등 밝기 (화면 색 농도)</span>
+          <span id="label-brightness">75%</span>
+        </div>
+        <input id="range-brightness" type="range" min="25" max="100" step="5" value="75">
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>동작 감지 민감도</span>
+          <span id="label-sensitivity">보통</span>
+        </div>
+        <input id="range-sensitivity" type="range" min="1" max="10" step="1" value="6">
+        <div class="meter-wrap">
+          <div id="motion-meter"></div>
+        </div>
+        <div class="setting-sub">
+          손을 흔들어 게이지가 얼마나 오르는지 확인하세요. 숫자가 높을수록 작은 움직임에도 반응합니다.
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>대기 중 화면 표시</span>
+        </div>
+        <select id="select-standby">
+          <option value="black">완전 검은 화면 (가장 어두움)</option>
+          <option value="dim-clock">초미세 시계만 아주 희미하게 표시</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>카메라 각도 확인</span>
+          <button id="btn-toggle-preview" class="close-btn" style="padding:4px 10px;font-size:13px;">미리보기 켜기</button>
+        </div>
+        <div id="preview-box">
+          <video id="preview-video" autoplay playsinline muted></video>
+          <div class="setting-sub">거치대 각도를 맞춘 뒤 미리보기를 꺼두면 더 가볍게 동작합니다.</div>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-sub">
+          💡 <strong>아이패드 필수 설정:</strong><br>
+          1) <code>설정 &gt; 디스플레이 및 밝기 &gt; 자동 잠금 &gt; 안 함</code><br>
+          2) Safari 공유 버튼 &gt; <code>홈 화면에 추가</code>로 열면 주소창이 사라집니다.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 전면 카메라 캡처용 숨김 비디오/캔버스 -->
+  <video id="hidden-video" autoplay playsinline muted></video>
+  <canvas id="motion-canvas" width="64" height="48"></canvas>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var CITIES = {
+        seoul:   { name: '서울', lat: 37.5665, lon: 126.9780 },
+        incheon: { name: '인천', lat: 37.4563, lon: 126.7052 },
+        suwon:   { name: '수원', lat: 37.2636, lon: 127.0286 },
+        busan:   { name: '부산', lat: 35.1796, lon: 129.0756 },
+        daegu:   { name: '대구', lat: 35.8714, lon: 128.6014 },
+        daejeon: { name: '대전', lat: 36.3504, lon: 127.3845 },
+        gwangju: { name: '광주', lat: 35.1595, lon: 126.8526 },
+        jeju:    { name: '제주', lat: 33.4996, lon: 126.5312 }
+      };
+
+      var THEMES = {
+        amber: {
+          bg: 'radial-gradient(circle at 50% 42%, rgba(255, 196, 118, B1) 0%, rgba(224, 128, 42, B2) 48%, rgba(64, 30, 8, B3) 100%)',
+          text: '#fff7ea'
+        },
+        candle: {
+          bg: 'radial-gradient(circle at 50% 45%, rgba(255, 145, 72, B1) 0%, rgba(186, 72, 24, B2) 50%, rgba(44, 14, 4, B3) 100%)',
+          text: '#ffefe2'
+        },
+        peach: {
+          bg: 'radial-gradient(circle at 50% 42%, rgba(255, 204, 178, B1) 0%, rgba(210, 124, 96, B2) 52%, rgba(56, 26, 20, B3) 100%)',
+          text: '#fff6f0'
+        },
+        moon: {
+          bg: 'radial-gradient(circle at 50% 40%, rgba(232, 242, 255, B1) 0%, rgba(145, 175, 218, B2) 50%, rgba(24, 36, 58, B3) 100%)',
+          text: '#ffffff'
+        }
+      };
+
+      var STORAGE_KEY = 'ipad_nightlight_settings_v1';
+
+      var settings = {
+        city: 'seoul',
+        customLat: null,
+        customLon: null,
+        customName: '내 위치',
+        duration: 30,
+        theme: 'amber',
+        brightness: 75,
+        sensitivity: 6,
+        standby: 'black'
+      };
+
+      // 상태 변수
+      var isAwake = false;
+      var awakeUntil = 0;
+      var ignoreMotionUntil = 0;
+      var cameraActive = false;
+      var mediaStream = null;
+      var prevFrame = null;
+      var motionTimerId = null;
+      var wakeLockObj = null;
+
+      // DOM 참조
+      var startScreen = document.getElementById('start-screen');
+      var startWarning = document.getElementById('start-warning');
+      var btnStartCamera = document.getElementById('btn-start-camera');
+      var btnStartTouch = document.getElementById('btn-start-touch');
+
+      var stage = document.getElementById('stage');
+      var moodBg = document.getElementById('mood-bg');
+      var standbyClock = document.getElementById('standby-clock');
+      var statusBadge = document.getElementById('status-badge');
+      var dateText = document.getElementById('date-text');
+      var ampmText = document.getElementById('ampm-text');
+      var timeText = document.getElementById('time-text');
+      var weatherIcon = document.getElementById('weather-icon');
+      var weatherTemp = document.getElementById('weather-temp');
+      var weatherDesc = document.getElementById('weather-desc');
+      var weatherSub = document.getElementById('weather-sub');
+      var timerBar = document.getElementById('timer-bar');
+
+      var btnSleepNow = document.getElementById('btn-sleep-now');
+      var btnOpenSettings = document.getElementById('btn-open-settings');
+      var settingsModal = document.getElementById('settings-modal');
+      var btnCloseSettings = document.getElementById('btn-close-settings');
+
+      var selectCity = document.getElementById('select-city');
+      var btnGps = document.getElementById('btn-gps');
+      var selectDuration = document.getElementById('select-duration');
+      var labelDuration = document.getElementById('label-duration');
+      var colorChips = document.getElementById('color-chips');
+      var rangeBrightness = document.getElementById('range-brightness');
+      var labelBrightness = document.getElementById('label-brightness');
+      var rangeSensitivity = document.getElementById('range-sensitivity');
+      var labelSensitivity = document.getElementById('label-sensitivity');
+      var motionMeter = document.getElementById('motion-meter');
+      var selectStandby = document.getElementById('select-standby');
+      var btnTogglePreview = document.getElementById('btn-toggle-preview');
+      var previewBox = document.getElementById('preview-box');
+      var previewVideo = document.getElementById('preview-video');
+
+      var hiddenVideo = document.getElementById('hidden-video');
+      var motionCanvas = document.getElementById('motion-canvas');
+      var motionCtx = motionCanvas.getContext('2d');
+
+      function loadSettings() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            for (var k in parsed) {
+              if (Object.prototype.hasOwnProperty.call(settings, k)) {
+                settings[k] = parsed[k];
+              }
+            }
+          }
+        } catch (e) {}
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+        } catch (e) {}
+      }
+
+      function applyVisualSettings() {
+        var theme = THEMES[settings.theme] || THEMES.amber;
+        var ratio = settings.brightness / 100;
+        var b1 = (0.95 * ratio).toFixed(2);
+        var b2 = (0.78 * ratio).toFixed(2);
+        var b3 = (0.55 * ratio).toFixed(2);
+        moodBg.style.background = theme.bg
+          .replace('B1', b1)
+          .replace('B2', b2)
+          .replace('B3', b3);
+        document.body.style.color = theme.text;
+
+        if (settings.standby === 'dim-clock') {
+          document.body.classList.add('standby-dim');
+        } else {
+          document.body.classList.remove('standby-dim');
+        }
+
+        // 설정 UI 동기화
+        selectCity.value = settings.city;
+        selectDuration.value = String(settings.duration);
+        labelDuration.textContent = settings.duration >= 60
+          ? (settings.duration / 60) + '분'
+          : settings.duration + '초';
+        rangeBrightness.value = String(settings.brightness);
+        labelBrightness.textContent = settings.brightness + '%';
+        rangeSensitivity.value = String(settings.sensitivity);
+        labelSensitivity.textContent = getSensitivityText(settings.sensitivity);
+        selectStandby.value = settings.standby;
+
+        var chips = colorChips.querySelectorAll('.chip');
+        for (var i = 0; i < chips.length; i++) {
+          var c = chips[i];
+          if (c.getAttribute('data-theme') === settings.theme) {
+            c.classList.add('selected');
+          } else {
+            c.classList.remove('selected');
+          }
+        }
+      }
+
+      function getSensitivityText(val) {
+        var n = Number(val);
+        if (n <= 3) return '낮음 (' + n + ')';
+        if (n <= 7) return '보통 (' + n + ')';
+        return '높음 (' + n + ')';
+      }
+
+      // 시계 업데이트
+      function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+      }
+
+      function updateClock() {
+        var now = new Date();
+        var days = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+        var month = now.getMonth() + 1;
+        var day = now.getDate();
+        var weekday = days[now.getDay()];
+
+        var hours = now.getHours();
+        var minutes = now.getMinutes();
+        var ampm = hours < 12 ? '오전' : '오후';
+        var h12 = hours % 12;
+        if (h12 === 0) h12 = 12;
+
+        dateText.textContent = month + '월 ' + day + '일 ' + weekday;
+        ampmText.textContent = ampm;
+        timeText.textContent = pad2(h12) + ':' + pad2(minutes);
+        standbyClock.textContent = pad2(hours) + ':' + pad2(minutes);
+      }
+
+      // WMO 날씨 코드 매핑
+      function parseWeatherCode(code, isNight) {
+        if (code === 0) return { icon: isNight ? '🌙' : '☀️', desc: '맑음' };
+        if (code === 1 || code === 2) return { icon: isNight ? '☁️' : '🌤️', desc: '구름 조금' };
+        if (code === 3) return { icon: '☁️', desc: '흐림' };
+        if (code === 45 || code === 48) return { icon: '🌫️', desc: '안개' };
+        if (code >= 51 && code <= 57) return { icon: '🌦️', desc: '이슬비' };
+        if (code >= 61 && code <= 67) return { icon: '🌧️', desc: '비' };
+        if (code >= 71 && code <= 77) return { icon: '❄️', desc: '눈' };
+        if (code >= 80 && code <= 82) return { icon: '🌦️', desc: '소나기' };
+        if (code >= 85 && code <= 86) return { icon: '🌨️', desc: '눈보라' };
+        if (code >= 95) return { icon: '⛈️', desc: '천둥번개' };
+        return { icon: '🌡️', desc: '날씨 정보' };
+      }
+
+      function getCoords() {
+        if (settings.city === 'gps' && settings.customLat !== null && settings.customLon !== null) {
+          return {
+            name: settings.customName || '현재 위치',
+            lat: settings.customLat,
+            lon: settings.customLon
+          };
+        }
+        return CITIES[settings.city] || CITIES.seoul;
+      }
+
+      function fetchWeather() {
+        var loc = getCoords();
+        var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat +
+          '&longitude=' + loc.lon +
+          '&current_weather=true' +
+          '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+          '&timezone=Asia%2FSeoul';
+
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState === 4) {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                var data = JSON.parse(xhr.responseText);
+                var cw = data.current_weather;
+                var hour = new Date().getHours();
+                var isNight = (hour >= 19 || hour < 6);
+                var info = parseWeatherCode(cw.weathercode, isNight);
+
+                weatherIcon.textContent = info.icon;
+                weatherTemp.textContent = Math.round(cw.temperature) + '°';
+                weatherDesc.textContent = info.desc;
+
+                var maxT = data.daily && data.daily.temperature_2m_max ? Math.round(data.daily.temperature_2m_max[0]) : '--';
+                var minT = data.daily && data.daily.temperature_2m_min ? Math.round(data.daily.temperature_2m_min[0]) : '--';
+                var pop = data.daily && data.daily.precipitation_probability_max ? data.daily.precipitation_probability_max[0] : null;
+
+                var subText = loc.name + ' · 최고 ' + maxT + '° / 최저 ' + minT + '°';
+                if (pop !== null && pop !== undefined) {
+                  subText += ' · 강수확률 ' + pop + '%';
+                }
+                weatherSub.textContent = subText;
+              } catch (err) {
+                weatherDesc.textContent = '날씨 파싱 오류';
+              }
+            } else {
+              weatherDesc.textContent = '날씨 연결 실패';
+            }
+          }
+        };
+        xhr.send();
+      }
+
+      // 점등 / 소등 제어
+      function wakeUp(reason) {
+        var now = Date.now();
+        var wasAsleep = !isAwake;
+        isAwake = true;
+        awakeUntil = now + (settings.duration * 1000);
+        document.body.classList.add('awake');
+
+        // 화면이 켜지면서 방 밝기가 급변할 때 자가 감지 방지 (2.5초 유예)
+        if (wasAsleep) {
+          ignoreMotionUntil = now + 2500;
+          prevFrame = null;
+        }
+        if (reason) {
+          statusBadge.textContent = cameraActive ? ('감지 켜짐 · ' + reason) : '터치 모드';
+        }
+      }
+
+      function goToSleep() {
+        var now = Date.now();
+        isAwake = false;
+        awakeUntil = 0;
+        document.body.classList.remove('awake');
+        timerBar.style.width = '0%';
+        // 화면이 꺼지면서 어두워지는 변화를 움직임으로 오인하지 않도록 3초 유예
+        ignoreMotionUntil = now + 3000;
+        prevFrame = null;
+      }
+
+      // 타이머 바 및 자동 소등 루프
+      function tickTimer() {
+        if (!isAwake) return;
+        // 설정 창이 열려 있으면 꺼지지 않게 유지
+        if (settingsModal.classList.contains('open')) {
+          awakeUntil = Date.now() + (settings.duration * 1000);
+          timerBar.style.width = '100%';
+          return;
+        }
+        var remain = awakeUntil - Date.now();
+        if (remain <= 0) {
+          goToSleep();
+        } else {
+          var pct = Math.max(0, Math.min(100, (remain / (settings.duration * 1000)) * 100));
+          timerBar.style.width = pct.toFixed(1) + '%';
+        }
+      }
+
+      // 화면 꺼짐 방지 (지원 브라우저용 Wake Lock)
+      function requestWakeLock() {
+        try {
+          if (navigator.wakeLock && navigator.wakeLock.request) {
+            navigator.wakeLock.request('screen').then(function (lock) {
+              wakeLockObj = lock;
+            }).catch(function () {});
+          }
+        } catch (e) {}
+      }
+
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          requestWakeLock();
+        }
+      });
+
+      // 전면 카메라 동작 감지 시작
+      function startCameraDetection() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showStartWarning('이 브라우저 환경에서는 카메라에 접근할 수 없습니다. Safari에서 HTTPS 주소(예: GitHub Pages)로 열어주세요.');
+          return;
+        }
+
+        var constraints = {
+          audio: false,
+          video: {
+            facingMode: 'user',
+            width: { ideal: 160 },
+            height: { ideal: 120 }
+          }
+        };
+
+        navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+          mediaStream = stream;
+          hiddenVideo.srcObject = stream;
+          hiddenVideo.play();
+          cameraActive = true;
+          startScreen.style.display = 'none';
+          requestWakeLock();
+          wakeUp('카메라 감지 준비 완료');
+          startMotionLoop();
+        }).catch(function (err) {
+          var msg = '카메라 권한이 거부되었거나 사용할 수 없습니다.';
+          if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') {
+            msg = 'iPad Safari에서는 보안상 HTTPS 주소에서만 카메라를 사용할 수 있습니다. GitHub Pages 등에 올려서 열어주세요.';
+          } else if (err && err.name) {
+            msg += ' (' + err.name + ')';
+          }
+          showStartWarning(msg);
+        });
+      }
+
+      function showStartWarning(text) {
+        startWarning.textContent = text;
+        startWarning.style.display = 'block';
+      }
+
+      // 저부하 픽셀 변화 감지 (64x48, 약 3.3fps)
+      function startMotionLoop() {
+        if (motionTimerId) clearInterval(motionTimerId);
+
+        motionTimerId = setInterval(function () {
+          if (!cameraActive || hiddenVideo.readyState < 2) return;
+
+          var w = motionCanvas.width;
+          var h = motionCanvas.height;
+          motionCtx.drawImage(hiddenVideo, 0, 0, w, h);
+
+          var imgData;
+          try {
+            imgData = motionCtx.getImageData(0, 0, w, h).data;
+          } catch (e) {
+            return;
+          }
+
+          var len = w * h;
+          var curr = new Uint8Array(len);
+          var sumCurr = 0;
+
+          for (var i = 0; i < len; i++) {
+            var idx = i * 4;
+            // 간단한 밝기(루마) 근사 계산
+            var luma = (imgData[idx] * 3 + imgData[idx + 1] * 4 + imgData[idx + 2]) >> 3;
+            curr[i] = luma;
+            sumCurr += luma;
+          }
+
+          var now = Date.now();
+          if (!prevFrame || now < ignoreMotionUntil) {
+            prevFrame = curr;
+            motionMeter.style.width = '0%';
+            return;
+          }
+
+          // 전체 밝기 평균 차이를 보정(조명 깜빡임/화면 반사 오탐 감소)
+          var sumPrev = 0;
+          for (var j = 0; j < len; j++) {
+            sumPrev += prevFrame[j];
+          }
+          var meanShift = (sumCurr - sumPrev) / len;
+
+          var changedPixels = 0;
+          // 민감도(1~10)에 따른 픽셀 변화 임계값 계산
+          var pixelThreshold = 34 - (settings.sensitivity * 2.2); // 약 12 ~ 32
+          var ratioThreshold = 0.09 - (settings.sensitivity * 0.0065); // 약 2.5% ~ 8.3%
+
+          for (var p = 0; p < len; p++) {
+            var diff = Math.abs((curr[p] - prevFrame[p]) - meanShift);
+            if (diff > pixelThreshold) {
+              changedPixels++;
+            }
+          }
+
+          var changeRatio = changedPixels / len;
+          prevFrame = curr;
+
+          // 설정 창이 열려 있을 때 실시간 게이지 표시
+          if (settingsModal.classList.contains('open')) {
+            var meterPct = Math.min(100, Math.round((changeRatio / ratioThreshold) * 60));
+            motionMeter.style.width = meterPct + '%';
+          }
+
+          if (changeRatio >= ratioThreshold) {
+            wakeUp('움직임 감지됨');
+          }
+        }, 300);
+      }
+
+      // 이벤트 바인딩
+      btnStartCamera.addEventListener('click', function () {
+        startCameraDetection();
+      });
+
+      btnStartTouch.addEventListener('click', function () {
+        cameraActive = false;
+        startScreen.style.display = 'none';
+        requestWakeLock();
+        wakeUp('터치 모드');
+      });
+
+      // 대기 화면 또는 빈 화면 터치 시 수동 점등
+      stage.addEventListener('click', function (e) {
+        if (e.target === btnSleepNow || e.target === btnOpenSettings) return;
+        if (!isAwake) {
+          wakeUp('터치로 켜짐');
+        } else {
+          // 켜져 있을 때 터치하면 유지 시간 연장
+          awakeUntil = Date.now() + (settings.duration * 1000);
+        }
+      });
+
+      btnSleepNow.addEventListener('click', function (e) {
+        e.stopPropagation();
+        goToSleep();
+      });
+
+      btnOpenSettings.addEventListener('click', function (e) {
+        e.stopPropagation();
+        settingsModal.classList.add('open');
+      });
+
+      btnCloseSettings.addEventListener('click', function () {
+        settingsModal.classList.remove('open');
+        previewBox.style.display = 'none';
+        previewVideo.srcObject = null;
+        btnTogglePreview.textContent = '미리보기 켜기';
+      });
+
+      settingsModal.addEventListener('click', function (e) {
+        if (e.target === settingsModal) {
+          btnCloseSettings.click();
+        }
+      });
+
+      selectCity.addEventListener('change', function () {
+        settings.city = selectCity.value;
+        saveSettings();
+        fetchWeather();
+      });
+
+      btnGps.addEventListener('click', function () {
+        if (!navigator.geolocation) {
+          alert('이 브라우저에서는 위치 정보를 지원하지 않습니다.');
+          return;
+        }
+        btnGps.textContent = '찾는 중...';
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          settings.city = 'gps';
+          settings.customLat = Number(pos.coords.latitude.toFixed(4));
+          settings.customLon = Number(pos.coords.longitude.toFixed(4));
+          settings.customName = '현재 위치';
+          saveSettings();
+          applyVisualSettings();
+          fetchWeather();
+          btnGps.textContent = '현재 위치 사용';
+        }, function () {
+          alert('위치 권한을 허용해 주세요.');
+          btnGps.textContent = '현재 위치 사용';
+        }, { timeout: 8000 });
+      });
+
+      selectDuration.addEventListener('change', function () {
+        settings.duration = Number(selectDuration.value);
+        saveSettings();
+        applyVisualSettings();
+      });
+
+      colorChips.addEventListener('click', function (e) {
+        var btn = e.target;
+        if (!btn.classList.contains('chip')) return;
+        settings.theme = btn.getAttribute('data-theme');
+        saveSettings();
+        applyVisualSettings();
+      });
+
+      rangeBrightness.addEventListener('input', function () {
+        settings.brightness = Number(rangeBrightness.value);
+        saveSettings();
+        applyVisualSettings();
+      });
+
+      rangeSensitivity.addEventListener('input', function () {
+        settings.sensitivity = Number(rangeSensitivity.value);
+        saveSettings();
+        applyVisualSettings();
+      });
+
+      selectStandby.addEventListener('change', function () {
+        settings.standby = selectStandby.value;
+        saveSettings();
+        applyVisualSettings();
+      });
+
+      btnTogglePreview.addEventListener('click', function () {
+        if (!mediaStream) {
+          alert('먼저 카메라 감지 모드로 시작해 주세요.');
+          return;
+        }
+        if (previewBox.style.display === 'block') {
+          previewBox.style.display = 'none';
+          previewVideo.srcObject = null;
+          btnTogglePreview.textContent = '미리보기 켜기';
+        } else {
+          previewVideo.srcObject = mediaStream;
+          previewVideo.play();
+          previewBox.style.display = 'block';
+          btnTogglePreview.textContent = '미리보기 끄기';
+        }
+      });
+
+      // 초기화
+      loadSettings();
+      applyVisualSettings();
+      updateClock();
+      fetchWeather();
+
+      setInterval(updateClock, 1000);
+      setInterval(tickTimer, 200);
+      setInterval(fetchWeather, 30 * 60 * 1000);
+    })();
+  </script>
+</body>
+</html>
