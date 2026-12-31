@@ -465,15 +465,16 @@
       border: 1px solid rgba(255, 255, 255, 0.2);
     }
 
-    /* 숨겨진 카메라 분석용 엘리먼트 */
+    /* 숨겨진 카메라 분석용 엘리먼트 (iOS Safari 프레임 정지 방지 위해 실제 크기 유지 후 뒤로 배치) */
     #hidden-video {
       position: fixed;
-      width: 1px;
-      height: 1px;
+      width: 160px;
+      height: 120px;
       opacity: 0.01;
       pointer-events: none;
       top: 0;
       left: 0;
+      z-index: -1;
     }
 
     #motion-canvas {
@@ -629,6 +630,7 @@
           <span>카메라 각도 확인</span>
           <button id="btn-toggle-preview" class="close-btn" style="padding:4px 10px;font-size:13px;">미리보기 켜기</button>
         </div>
+        <div id="camera-debug" class="setting-sub">카메라 상태: 확인 중...</div>
         <div id="preview-box">
           <video id="preview-video" autoplay playsinline muted></video>
           <div class="setting-sub">거치대 각도를 맞춘 뒤 미리보기를 꺼두면 더 가볍게 동작합니다.</div>
@@ -743,6 +745,7 @@
       var motionMeter = document.getElementById('motion-meter');
       var selectStandby = document.getElementById('select-standby');
       var btnTogglePreview = document.getElementById('btn-toggle-preview');
+      var cameraDebug = document.getElementById('camera-debug');
       var previewBox = document.getElementById('preview-box');
       var previewVideo = document.getElementById('preview-video');
 
@@ -995,8 +998,14 @@
         navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
           mediaStream = stream;
           hiddenVideo.srcObject = stream;
-          hiddenVideo.play();
+          hiddenVideo.setAttribute('playsinline', '');
+          hiddenVideo.muted = true;
+          var playPromise = hiddenVideo.play();
+          if (playPromise && playPromise.catch) {
+            playPromise.catch(function () {});
+          }
           cameraActive = true;
+          cameraDebug.textContent = '카메라 상태: 스트림 연결됨 (프레임 대기 중)';
           startScreen.style.display = 'none';
           requestWakeLock();
           wakeUp('카메라 감지 준비 완료');
@@ -1022,7 +1031,12 @@
         if (motionTimerId) clearInterval(motionTimerId);
 
         motionTimerId = setInterval(function () {
-          if (!cameraActive || hiddenVideo.readyState < 2) return;
+          if (!cameraActive || hiddenVideo.readyState < 2 || hiddenVideo.videoWidth === 0) {
+            if (cameraActive) {
+              cameraDebug.textContent = '카메라 상태: 영상 수신 대기 중 (readyState=' + hiddenVideo.readyState + ')';
+            }
+            return;
+          }
 
           var w = motionCanvas.width;
           var h = motionCanvas.height;
@@ -1051,23 +1065,26 @@
           if (!prevFrame || now < ignoreMotionUntil) {
             prevFrame = curr;
             motionMeter.style.width = '0%';
+            if (settingsModal.classList.contains('open')) {
+              cameraDebug.textContent = '카메라 상태: 정상 수신 중 (' + hiddenVideo.videoWidth + 'x' + hiddenVideo.videoHeight + ', 대기 유예 중)';
+            }
             return;
           }
 
-          // 전체 밝기 평균 차이를 보정(조명 깜빡임/화면 반사 오탐 감소)
           var sumPrev = 0;
           for (var j = 0; j < len; j++) {
             sumPrev += prevFrame[j];
           }
-          var meanShift = (sumCurr - sumPrev) / len;
+          var meanShift = Math.abs((sumCurr - sumPrev) / len);
 
           var changedPixels = 0;
           // 민감도(1~10)에 따른 픽셀 변화 임계값 계산
-          var pixelThreshold = 34 - (settings.sensitivity * 2.2); // 약 12 ~ 32
-          var ratioThreshold = 0.09 - (settings.sensitivity * 0.0065); // 약 2.5% ~ 8.3%
+          var pixelThreshold = 30 - (settings.sensitivity * 2.0); // 10 ~ 28
+          var ratioThreshold = 0.08 - (settings.sensitivity * 0.006); // 2.0% ~ 7.4%
+          var globalShiftThreshold = 20 - (settings.sensitivity * 1.2); // 손가락으로 가림/큰 그림자도 감지
 
           for (var p = 0; p < len; p++) {
-            var diff = Math.abs((curr[p] - prevFrame[p]) - meanShift);
+            var diff = Math.abs(curr[p] - prevFrame[p]);
             if (diff > pixelThreshold) {
               changedPixels++;
             }
@@ -1076,13 +1093,17 @@
           var changeRatio = changedPixels / len;
           prevFrame = curr;
 
-          // 설정 창이 열려 있을 때 실시간 게이지 표시
+          // 설정 창이 열려 있을 때 실시간 상태 및 게이지 표시
           if (settingsModal.classList.contains('open')) {
-            var meterPct = Math.min(100, Math.round((changeRatio / ratioThreshold) * 60));
+            var ratioScore = changeRatio / ratioThreshold;
+            var shiftScore = meanShift / globalShiftThreshold;
+            var bestScore = Math.max(ratioScore, shiftScore);
+            var meterPct = Math.min(100, Math.round(bestScore * 65));
             motionMeter.style.width = meterPct + '%';
+            cameraDebug.textContent = '카메라 상태: 정상 감지 중 (' + hiddenVideo.videoWidth + 'x' + hiddenVideo.videoHeight + ', 변화율 ' + Math.round(changeRatio * 100) + '%)';
           }
 
-          if (changeRatio >= ratioThreshold) {
+          if (changeRatio >= ratioThreshold || meanShift >= globalShiftThreshold) {
             wakeUp('움직임 감지됨');
           }
         }, 300);
