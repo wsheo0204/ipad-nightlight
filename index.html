@@ -266,7 +266,7 @@
       height: 100%;
       width: 100%;
       background: rgba(255, 210, 155, 0.55);
-      transition: width 0.25s linear;
+      transition: width 1s linear;
     }
 
     /* 상단 컨트롤 (점등 시에만 보임) */
@@ -472,11 +472,11 @@
       cursor: pointer;
     }
 
-    /* 숨겨진 카메라 분석용 엘리먼트 (iOS Safari 프레임 정지 방지) */
+    /* 숨겨진 카메라 분석용 엘리먼트 (초저해상도 유지로 발열·전력 최소화) */
     #hidden-video {
       position: fixed;
-      width: 160px;
-      height: 120px;
+      width: 96px;
+      height: 72px;
       opacity: 0.01;
       pointer-events: none;
       top: 0;
@@ -519,7 +519,8 @@
     <button id="btn-start-touch" class="btn-secondary">카메라 없이 터치 모드로 테스트</button>
     <div class="start-tip">
       💡 매번 허용 팝업이 뜬다면: 아이패드 <strong>설정 &gt; Safari &gt; 카메라 &gt; 허용</strong>으로 바꿔두면 다음부터 바로 켜집니다.<br>
-      <span style="opacity:0.75;">버전 v2.2 · 배포 2026-12-31 10:47</span>
+      🔋 절전 팁: 12W 이상 충전기 + 아이패드 본체 밝기 15% 이하 권장<br>
+      <span style="opacity:0.75;">버전 v2.3 (초절전) · 배포 2026-12-31 22:50</span>
     </div>
     <div id="start-warning" class="start-warning"></div>
   </div>
@@ -556,7 +557,7 @@
       </div>
       <div class="weather-right">
         <div id="date-sub">오늘</div>
-        <div id="version-sub" style="font-size:12px;opacity:0.5;margin-top:4px;">v2.2</div>
+        <div id="version-sub" style="font-size:12px;opacity:0.5;margin-top:4px;">v2.3</div>
       </div>
     </div>
 
@@ -569,7 +570,7 @@
   <div id="settings-modal">
     <div class="settings-panel">
       <div class="settings-header">
-        <h2>무드등 설정 <span class="version-pill">v2.2 · 12/31 10:47</span></h2>
+        <h2>무드등 설정 <span class="version-pill">v2.3 · 12/31 22:50</span></h2>
         <button id="btn-close-settings" class="close-btn">닫기</button>
       </div>
 
@@ -641,6 +642,20 @@
 
       <div class="setting-row">
         <div class="setting-label">
+          <span>감지 주기 (배터리 절약)</span>
+        </div>
+        <select id="select-interval">
+          <option value="1000">1초마다 감지 (초절전 · 추천)</option>
+          <option value="2000">2초마다 감지 (극절전)</option>
+          <option value="500">0.5초마다 감지 (빠른 반응)</option>
+        </select>
+        <div class="setting-sub">
+          주기가 길수록 CPU·발열이 줄어듭니다. 본체 화면 밝기도 15% 이하로 낮춰두세요.
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
           <span>카메라 각도 확인</span>
           <button id="btn-toggle-preview" class="close-btn" style="padding:4px 10px;font-size:13px;">미리보기 켜기</button>
         </div>
@@ -660,9 +675,9 @@
     </div>
   </div>
 
-  <!-- 전면 카메라 캡처용 숨김 비디오/캔버스 -->
+  <!-- 전면 카메라 캡처용 숨김 비디오/캔버스 (32x24 초저부하) -->
   <video id="hidden-video" autoplay playsinline muted></video>
-  <canvas id="motion-canvas" width="64" height="48"></canvas>
+  <canvas id="motion-canvas" width="32" height="24"></canvas>
 
   <script>
     (function () {
@@ -698,6 +713,7 @@
         bgMode: 'landscape',
         brightness: 55,
         sensitivity: 6,
+        pollMs: 1000,
         autoCamera: false
       };
 
@@ -710,6 +726,7 @@
       var prevFrame = null;
       var motionTimerId = null;
       var currentPhotoIdx = -1;
+      var lastPhotoLoadedAt = 0;
       var wakeLockObj = null;
 
       // DOM 참조
@@ -747,6 +764,7 @@
       var rangeSensitivity = document.getElementById('range-sensitivity');
       var labelSensitivity = document.getElementById('label-sensitivity');
       var motionMeter = document.getElementById('motion-meter');
+      var selectInterval = document.getElementById('select-interval');
       var btnTogglePreview = document.getElementById('btn-toggle-preview');
       var cameraDebug = document.getElementById('camera-debug');
       var previewBox = document.getElementById('preview-box');
@@ -809,26 +827,31 @@
           : settings.duration + '초';
         rangeSensitivity.value = String(settings.sensitivity);
         labelSensitivity.textContent = getSensitivityText(settings.sensitivity);
+        selectInterval.value = String(settings.pollMs);
       }
 
-      // 랜덤 풍경 사진 교체 (프리로드 후 부드럽게 전환)
-      function loadRandomLandscape() {
+      // 랜덤 풍경 사진 교체 (1024x768 경량 이미지, 잦은 네트워크 요청 방지)
+      function loadRandomLandscape(forceNew) {
         if (settings.bgMode !== 'landscape') return;
+        var now = Date.now();
+        if (!forceNew && lastPhotoLoadedAt && (now - lastPhotoLoadedAt) < 5 * 60 * 1000) {
+          return;
+        }
         var nextIdx = Math.floor(Math.random() * LANDSCAPE_IDS.length);
         if (nextIdx === currentPhotoIdx) {
           nextIdx = (nextIdx + 1) % LANDSCAPE_IDS.length;
         }
         currentPhotoIdx = nextIdx;
         var photoId = LANDSCAPE_IDS[nextIdx];
-        var url = 'https://picsum.photos/id/' + photoId + '/1280/960';
+        var url = 'https://picsum.photos/id/' + photoId + '/1024/768';
 
         var img = new Image();
         img.onload = function () {
           photoBg.style.backgroundImage = 'url("' + url + '")';
           photoBg.classList.add('loaded');
+          lastPhotoLoadedAt = Date.now();
         };
         img.onerror = function () {
-          // 오프라인 등 오류 시 단색 무드등 유지
           photoBg.classList.remove('loaded');
         };
         img.src = url;
@@ -1005,7 +1028,17 @@
           return;
         }
 
-        var constraints = {
+        var lowPowerConstraints = {
+          audio: false,
+          video: {
+            facingMode: 'user',
+            width: { ideal: 96, max: 160 },
+            height: { ideal: 72, max: 120 },
+            frameRate: { ideal: 2, max: 5 }
+          }
+        };
+
+        var fallbackConstraints = {
           audio: false,
           video: {
             facingMode: 'user',
@@ -1014,7 +1047,7 @@
           }
         };
 
-        navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+        function onStreamReady(stream) {
           mediaStream = stream;
           hiddenVideo.srcObject = stream;
           hiddenVideo.setAttribute('playsinline', '');
@@ -1026,14 +1059,15 @@
           cameraActive = true;
           settings.autoCamera = true;
           saveSettings();
-          cameraDebug.textContent = '카메라 상태: 스트림 연결됨 (프레임 대기 중)';
+          cameraDebug.textContent = '카메라 상태: 초절전 스트림 연결됨 (프레임 대기 중)';
           startScreen.style.display = 'none';
           requestWakeLock();
-          wakeUp('카메라 감지 준비 완료');
+          wakeUp('초절전 카메라 감지 준비');
           startMotionLoop();
-        }).catch(function (err) {
+        }
+
+        function onStreamError(err) {
           if (isAutoAttempt) {
-            // 자동 시작이 막히면 시작 버튼을 그대로 유지
             return;
           }
           var msg = '카메라 권한이 거부되었거나 사용할 수 없습니다.';
@@ -1043,6 +1077,14 @@
             msg += ' (' + err.name + ')';
           }
           showStartWarning(msg);
+        }
+
+        navigator.mediaDevices.getUserMedia(lowPowerConstraints).then(onStreamReady).catch(function (err) {
+          if (err && (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError')) {
+            navigator.mediaDevices.getUserMedia(fallbackConstraints).then(onStreamReady).catch(onStreamError);
+          } else {
+            onStreamError(err);
+          }
         });
       }
 
@@ -1128,7 +1170,7 @@
           if (changeRatio >= ratioThreshold || meanShift >= globalShiftThreshold) {
             wakeUp('움직임 감지됨');
           }
-        }, 300);
+        }, Math.max(500, Number(settings.pollMs) || 1000));
       }
 
       // 이벤트 바인딩
@@ -1193,7 +1235,7 @@
 
       btnNextPhoto.addEventListener('click', function (e) {
         e.stopPropagation();
-        loadRandomLandscape();
+        loadRandomLandscape(true);
         awakeUntil = Date.now() + (settings.duration * 1000);
       });
 
@@ -1225,7 +1267,7 @@
         saveSettings();
         applyVisualSettings();
         if (settings.bgMode === 'landscape') {
-          loadRandomLandscape();
+          loadRandomLandscape(true);
         }
       });
 
@@ -1274,6 +1316,15 @@
         applyVisualSettings();
       });
 
+      selectInterval.addEventListener('change', function () {
+        settings.pollMs = Number(selectInterval.value);
+        saveSettings();
+        applyVisualSettings();
+        if (cameraActive) {
+          startMotionLoop();
+        }
+      });
+
       btnTogglePreview.addEventListener('click', function () {
         if (!mediaStream) {
           alert('먼저 카메라 감지 모드로 시작해 주세요.');
@@ -1300,10 +1351,10 @@
       applyVisualSettings();
       updateDate();
       fetchWeather();
-      loadRandomLandscape();
+      loadRandomLandscape(true);
 
-      setInterval(updateDate, 60000);
-      setInterval(tickTimer, 200);
+      setInterval(updateDate, 5 * 60 * 1000);
+      setInterval(tickTimer, 1000);
       setInterval(fetchWeather, 30 * 60 * 1000);
 
       // 이전에 카메라 모드를 썼고 Safari에서 '항상 허용' 설정이 돼 있다면 자동 진입 시도
